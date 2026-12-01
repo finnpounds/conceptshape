@@ -4,9 +4,14 @@ uvicorn[standard]==0.30.0
 pydantic==2.9.0
 
 # ML / Extraction
-torch>=2.1.0
-transformer-lens>=2.0.0
-transformers>=4.36.0
+# transformer-lens and transformers are pinned to the versions the app is
+# tested with: transformer-lens 3+ moves to transformers 5 and changes APIs, so
+# an unpinned rebuild of the Docker image would silently pick them up.
+# transformer-lens 2.18 needs torch>=2.6; the Dockerfile installs a CPU-only
+# build first so pip never pulls the multi-GB CUDA wheel from PyPI.
+torch>=2.6
+transformer-lens==2.18.0
+transformers==4.57.6
 einops>=0.7.0
 
 # Dimensionality Reduction

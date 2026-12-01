@@ -44,6 +44,9 @@ Thumbs.db
 # Experiment corpora + results — committed for reproducibility of docs/experiments.md
 !backend/scripts/ai_topology_*.json
 !backend/scripts/platos_key_results.json
+!backend/scripts/key_swap_results.json
+# Cached 1.5B-model activations from build_key_swap.py (regenerable, ~100MB)
+backend/scripts/.key_swap_cache/
 
 # Build artifacts
 *.tsbuildinfo

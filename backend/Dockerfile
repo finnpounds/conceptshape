@@ -1,7 +1,10 @@
 # Backend container for the Semantic Geometry Explorer ML API.
 # Targets a CPU host (Hugging Face Spaces "Docker" SDK, Render, Fly.io, etc.).
 
-FROM python:3.11-slim
+# 3.13 matches the tested dev environment. On 3.11/3.12 transformer-lens 2.18
+# caps numpy below 2 while current pyarrow (via datasets) requires numpy 2, and
+# the image fails at import time.
+FROM python:3.13-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -20,7 +23,7 @@ COPY requirements.txt .
 
 # Install CPU-only PyTorch first so we don't drag in the multi-GB CUDA build,
 # then the rest of the requirements (torch is already satisfied).
-RUN pip install torch==2.3.1 --index-url https://download.pytorch.org/whl/cpu \
+RUN pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu \
     && pip install -r requirements.txt
 
 COPY app ./app
