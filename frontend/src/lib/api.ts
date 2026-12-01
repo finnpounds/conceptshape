@@ -1,4 +1,5 @@
 import { API_BASE } from "./config";
+import type { AlignData } from "@/store/explorer";
 
 export { API_BASE };
 
@@ -245,6 +246,92 @@ export async function steerConcepts(
   });
   if (!res.ok) throw new Error(`Steering failed: ${await res.text()}`);
   return res.json();
+}
+
+// Plato's Key — one rotation + scale from a donor model into a recipient's space.
+export interface AlignResponse {
+  model_a: string;
+  model_b: string;
+  n_layers_a: number;
+  n_layers_b: number;
+  d_a: number;
+  d_b: number;
+  words: {
+    word: string;
+    novel: boolean;
+    b: number[][];
+    aligned: number[][];
+    random: number[][];
+    correct: boolean[];
+    match: number[];
+  }[];
+  steps: {
+    fraction: number;
+    layer_a: number;
+    layer_b: number;
+    acc: number;
+    acc_novel: number | null;
+    acc_random: number;
+    acc_shuffled: number;
+    cos: number;
+    scale: number;
+  }[];
+  chance: number;
+  n_fit_words: number;
+  n_fit_sentences: number;
+  n_novel: number;
+  best_step: number;
+  dims: { k: number; acc: number }[];
+  heat_aligned: number[][][];
+  heat_random: number[][][];
+  explained_variance: number[][];
+}
+
+export async function alignModels(
+  text: string,
+  modelA: string,
+  modelB: string,
+): Promise<AlignResponse> {
+  const res = await fetch(`${API_BASE}/align`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, model_a: modelA, model_b: modelB }),
+  });
+  if (!res.ok) throw new Error(`Alignment failed: ${await res.text()}`);
+  return res.json();
+}
+
+/** Response → store shape. Shared by the live call and the gallery replay. */
+export function toAlignData(d: AlignResponse): AlignData {
+  return {
+    modelA: d.model_a,
+    modelB: d.model_b,
+    nLayersA: d.n_layers_a,
+    nLayersB: d.n_layers_b,
+    dA: d.d_a,
+    dB: d.d_b,
+    words: d.words,
+    steps: d.steps.map((s) => ({
+      fraction: s.fraction,
+      layerA: s.layer_a,
+      layerB: s.layer_b,
+      acc: s.acc,
+      accNovel: s.acc_novel,
+      accRandom: s.acc_random,
+      accShuffled: s.acc_shuffled,
+      cos: s.cos,
+      scale: s.scale,
+    })),
+    chance: d.chance,
+    nFitWords: d.n_fit_words,
+    nFitSentences: d.n_fit_sentences,
+    nNovel: d.n_novel,
+    bestStep: d.best_step,
+    dims: d.dims,
+    heatAligned: d.heat_aligned,
+    heatRandom: d.heat_random,
+    explainedVariance: d.explained_variance,
+  };
 }
 
 export async function getModelsInfo(): Promise<ModelsInfo> {

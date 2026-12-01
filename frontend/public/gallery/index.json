@@ -96,6 +96,20 @@
       "file": "convergence.json"
     },
     {
+      "id": "platos-key",
+      "mode": "explore",
+      "subMode": "align",
+      "title": "Plato's Key",
+      "hook": "One rotation lets one model read another's words.",
+      "detail": "Stanford's \"Plato's Key\" (Nov 2026) showed that a single rotation, fit in closed form, lets one LLM use another's internal representations. Here a key fit on 850 words of other sentences carries GPT-2's words (red) into Pythia-70M's space (cyan). At mid-depth Pythia finds the word GPT-2 meant 31 times out of 32, including 16 of the 17 words the key never saw; a random rotation manages about 2. Scrub the depth: it works best in the middle of the network and fades at the last layer, as in the paper. The 3D view is a shadow of 512 dimensions; the matrix in the sidebar is the real test. Models this small can't reproduce the paper's fact-transfer result, so this shows the geometry underneath it.",
+      "params": {
+        "text": "I think, therefore I am. The mind is a substance that thinks; the body is a substance extended in space. Doubt is the beginning of wisdom, and what survives doubt is certain.",
+        "model_a": "gpt2",
+        "model_b": "pythia-70m"
+      },
+      "file": "platos-key.json"
+    },
+    {
       "id": "concept-map",
       "mode": "explore",
       "subMode": "probe",

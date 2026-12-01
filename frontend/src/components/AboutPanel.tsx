@@ -60,6 +60,13 @@ export default function AboutPanel() {
             geometry? CKA &amp; Procrustes metrics put a number on it.
           </li>
           <li>
+            <b>Plato’s Key</b> — fit one rotation between two models on some
+            sentences, then hand one model the other’s rotated words from a text
+            it never saw: does it recognise them? A random rotation is the
+            control. It tests the geometry behind the paper, not its
+            fact-transfer result.
+          </li>
+          <li>
             <b>Concept probe</b> — embed dozens of concepts and watch them
             self-organize by meaning.
           </li>

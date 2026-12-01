@@ -4,7 +4,12 @@ import { useRef, useMemo, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { OrbitControls, Text, Line, Billboard, Html } from "@react-three/drei";
 import * as THREE from "three";
-import { useExplorerStore, type TokenTrajectory, type ProbeResult } from "@/store/explorer";
+import {
+  useExplorerStore,
+  type TokenTrajectory,
+  type ProbeResult,
+  type AlignData,
+} from "@/store/explorer";
 
 const TOKEN_COLORS = [
   "#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4",
@@ -562,6 +567,121 @@ function SteerScene() {
   );
 }
 
+// ─── Plato's Key scene ───────────────────────────────────────────────────────
+
+const DONOR_COLOR = MODEL_COLORS[0];
+const RECIPIENT_COLOR = MODEL_COLORS[1];
+const LINK_NEUTRAL = new THREE.Color("#555566");
+const LINK_HIT = new THREE.Color("#7ee787");
+const LINK_MISS = new THREE.Color("#ff7b72");
+
+/**
+ * One word: the recipient's own representation (cyan, labelled) and the
+ * donor's representation mapped into the recipient's frame (red). `alignMorph`
+ * blends the donor point from a random rotation (the control) to the fitted
+ * key. The connector's colour is the FULL-dimensional retrieval result — is the
+ * recipient word nearest the mapped donor word this same word? — because the
+ * 3D positions are only a 3-axis shadow of that test.
+ */
+function AlignWordMarks({ data, index }: { data: AlignData; index: number }) {
+  const currentLayer = useExplorerStore((s) => s.currentLayer);
+  const morph = useExplorerStore((s) => s.alignMorph);
+  const spread = useExplorerStore((s) => s.spread);
+  const [hovered, setHovered] = useState(false);
+  const SCALE = 4 * spread;
+
+  const w = data.words[index];
+  const step = Math.min(Math.max(0, Math.round(currentLayer)), w.correct.length - 1);
+  const b = lerpPosition(w.b, currentLayer);
+  const al = lerpPosition(w.aligned, currentLayer);
+  const rd = lerpPosition(w.random, currentLayer);
+  const bS: [number, number, number] = [b[0] * SCALE, b[1] * SCALE, b[2] * SCALE];
+  const aS: [number, number, number] = [
+    (rd[0] + (al[0] - rd[0]) * morph) * SCALE,
+    (rd[1] + (al[1] - rd[1]) * morph) * SCALE,
+    (rd[2] + (al[2] - rd[2]) * morph) * SCALE,
+  ];
+  const hit = w.correct[step];
+  const linkColor = useMemo(
+    () => LINK_NEUTRAL.clone().lerp(hit ? LINK_HIT : LINK_MISS, morph),
+    [hit, morph]
+  );
+  const retrieved = data.words[w.match[step]]?.word ?? "?";
+
+  return (
+    <group>
+      <Line points={[aS, bS]} color={linkColor} lineWidth={1.2}
+        opacity={0.3 + 0.4 * morph} transparent />
+      {/* recipient */}
+      <group position={bS}>
+        <mesh>
+          <sphereGeometry args={[0.065, 12, 12]} />
+          <meshStandardMaterial color={RECIPIENT_COLOR} emissive={RECIPIENT_COLOR} emissiveIntensity={0.4} />
+        </mesh>
+        <Billboard>
+          <Text fontSize={0.11} color={RECIPIENT_COLOR} anchorX="center" anchorY="bottom"
+            position={[0, 0.11, 0]} outlineWidth={0.02} outlineColor="#000000">
+            {w.novel ? `${w.word}*` : w.word}
+          </Text>
+        </Billboard>
+      </group>
+      {/* donor, mapped into the recipient's frame */}
+      <group position={aS}
+        onPointerEnter={() => setHovered(true)}
+        onPointerLeave={() => setHovered(false)}>
+        <mesh>
+          <sphereGeometry args={[0.05, 10, 10]} />
+          <meshStandardMaterial color={DONOR_COLOR} emissive={DONOR_COLOR} emissiveIntensity={0.5} />
+        </mesh>
+        {hovered && (
+          <Html style={{ pointerEvents: "none" }}>
+            <div style={{
+              background: "rgba(10,10,15,0.92)", border: "1px solid #2a2a3a",
+              borderRadius: "4px", padding: "4px 8px", fontSize: "11px",
+              color: "#e0e0e8", fontFamily: "monospace", whiteSpace: "nowrap",
+              lineHeight: "1.5", transform: "translate(8px, -50%)",
+            }}>
+              <span style={{ color: DONOR_COLOR }}>{data.modelA} “{w.word}”</span>
+              {" → nearest "}
+              <span style={{ color: RECIPIENT_COLOR }}>{data.modelB} “{retrieved}”</span>
+              <span style={{ color: hit ? "#7ee787" : "#ff7b72" }}>{hit ? "  ✓" : "  ✗"}</span>
+              <br />
+              <span style={{ color: "#555566" }}>
+                fitted key · all {data.dB} dims{w.novel ? " · word never seen in fitting" : ""}
+              </span>
+            </div>
+          </Html>
+        )}
+      </group>
+    </group>
+  );
+}
+
+function AlignScene({ data }: { data: AlignData }) {
+  return (
+    <>
+      {data.words.map((_, i) => (
+        <AlignWordMarks key={i} data={data} index={i} />
+      ))}
+    </>
+  );
+}
+
+/** Animates alignMorph 0 → 1 (random rotation → fitted key) with an ease. */
+function AlignSnapController() {
+  const progress = useRef(0);
+  useFrame((_, delta) => {
+    const s = useExplorerStore.getState();
+    if (!s.alignSnapping) return;
+    if (s.alignMorph === 0) progress.current = 0; // (re)started
+    progress.current = Math.min(1, progress.current + Math.min(delta, 0.05) / 1.6);
+    const p = progress.current;
+    const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+    useExplorerStore.setState({ alignMorph: p >= 1 ? 1 : Math.max(eased, 1e-4), alignSnapping: p < 1 });
+  });
+  return null;
+}
+
 // ─── Playback controllers ────────────────────────────────────────────────────
 
 function AbsolutePlaybackController() {
@@ -570,6 +690,7 @@ function AbsolutePlaybackController() {
   const nLayers = useExplorerStore((s) => s.nLayers);
   const probeNLayers = useExplorerStore((s) => s.probeNLayers);
   const steerNLayers = useExplorerStore((s) => s.steerNLayers);
+  const alignSteps = useExplorerStore((s) => s.alignData?.steps.length ?? 0);
   const viewMode = useExplorerStore((s) => s.viewMode);
   const currentLayer = useExplorerStore((s) => s.currentLayer);
   const setCurrentLayer = useExplorerStore((s) => s.setCurrentLayer);
@@ -578,7 +699,8 @@ function AbsolutePlaybackController() {
   useFrame((_, delta) => {
     const maxLayer =
       viewMode === "probe" ? probeNLayers :
-      viewMode === "steer" ? steerNLayers : nLayers;
+      viewMode === "steer" ? steerNLayers :
+      viewMode === "align" ? Math.max(0, alignSteps - 1) : nLayers;
     if (!isPlaying || maxLayer === 0) {
       layerRef.current = currentLayer;
       return;
@@ -626,12 +748,19 @@ function AxisLabels() {
 
   const probeEV = useExplorerStore((s) => s.probeExplainedVariance);
   const steerEV = useExplorerStore((s) => s.steerExplainedVariance);
+  // The Plato's Key basis is fit per depth step, so its EV follows the scrubber.
+  const alignEV = useExplorerStore((s) => {
+    const evs = s.alignData?.explainedVariance;
+    if (!evs || evs.length === 0) return undefined;
+    return evs[Math.min(Math.max(0, Math.round(s.currentLayer)), evs.length - 1)];
+  });
 
   const ev =
     viewMode === "anchor"  ? anchorEV :
     viewMode === "compare" ? compareEV :
     viewMode === "probe"   ? probeEV :
     viewMode === "steer"   ? steerEV :
+    viewMode === "align"   ? (alignEV ?? []) :
     explainedVariance;
 
   if (ev.length < 3) return null;
@@ -642,6 +771,7 @@ function AxisLabels() {
     viewMode === "compare" ? "Cmp-PC" :
     viewMode === "probe"   ? "Prb-PC" :
     viewMode === "steer"   ? "Steer-PC" :
+    viewMode === "align"   ? "Key-PC" :
     "PC";
 
   return (
@@ -666,6 +796,7 @@ export default function Viewport() {
   const trajectories = useExplorerStore((s) => s.trajectories);
   const anchorTrajectories = useExplorerStore((s) => s.anchorTrajectories);
   const compareData = useExplorerStore((s) => s.compareData);
+  const alignData = useExplorerStore((s) => s.alignData);
   const hideBOS = useExplorerStore((s) => s.hideBOS);
 
   const activeTrajectories =
@@ -707,6 +838,12 @@ export default function Viewport() {
         <>
           <AbsolutePlaybackController />
           <SteerScene />
+        </>
+      ) : viewMode === "align" ? (
+        <>
+          <AbsolutePlaybackController />
+          <AlignSnapController />
+          {alignData && <AlignScene data={alignData} />}
         </>
       ) : (
         <>

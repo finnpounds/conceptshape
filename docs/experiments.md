@@ -106,3 +106,98 @@ it collapses to chance. If it *survived* that, it would be worth a second look.
 adversarial panel correctly predicted the H0/scalar deflation but estimated the
 scalar correlation at 0.996 and H1 at "chance"; direct computation gave 0.98 and
 75%. Verify, don't trust — even your own critics.
+
+---
+
+## 3. Can one rotation translate between two models? (Plato's Key)
+
+**Question.** Stanford's *Plato's Key* (Nov 2026) reports that a single
+rotation, fit in closed form, lets one LLM use another's internal
+representations. Does the geometric half of that claim hold for models of
+70M–160M parameters, on text the rotation never saw?
+
+**Method** ([`exp_platos_key.py`](../backend/scripts/exp_platos_key.py); the
+fit and evaluation are [`plato.py`](../backend/app/plato.py), the same code
+behind the app's **Key** view and `POST /align`).
+
+- *Word keys.* For each whitespace word, the residual stream at its last
+  token (BOS excluded). This lines up models with different tokenizers word
+  for word.
+- *Fit.* 100 original sentences, about 850 words
+  ([`plato_corpus.py`](../backend/app/plato_corpus.py)). Any corpus line that
+  occurs inside the test text is dropped before fitting. The map is
+  ẑ_B = μ_B + s·R(z_A − μ_A): R comes from the SVD of B̃ᵀÃ (orthogonal
+  Procrustes; semi-orthogonal when the two widths differ), and s matches the
+  recipient's spread. Nothing is trained.
+- *Test.* On a held-out text, rotate each donor word into the recipient's
+  space and ask which of the text's words, as the recipient itself represents
+  them, is nearest. It counts as correct if that is the same word. This is run
+  at 7 matched depths (0, ⅙, …, 1 of each model's stack).
+- *Controls.* A random semi-orthogonal map with the same centring and scale
+  (5 draws); a key fit on deliberately shuffled word pairs (3 draws); and
+  analytic chance, which accounts for repeated words.
+
+**Result.** Three passages in different registers, four model pairs: both
+directions across families, a same-family pair that differs in size and
+training data, and an equal-width pair. Accuracy is at the best of the 7
+depths; "Unseen words" counts only words that never occur in the fit corpus.
+Raw numbers are in
+[`platos_key_results.json`](../backend/scripts/platos_key_results.json).
+
+| Text (words / unseen) | Donor → recipient | Best depth | Accuracy | Unseen words | Random | Shuffled | Chance | Last layer |
+|---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| philosophy (32 / 17) | GPT-2 → Pythia-70M | ½ | **97%** | 94% | 7% | 5% | 6% | 56% |
+|  | Pythia-70M → GPT-2 | ⅓ | **94%** | 88% | 9% | 10% | 6% | 44% |
+|  | Pythia-160M-dedup → Pythia-70M | ⅓ | **94%** | 88% | 5% | 9% | 6% | 47% |
+|  | GPT-2 → Pythia-160M | ⅙ | **94%** | 88% | 9% | 8% | 6% | 84% |
+| physics (37 / 18) | GPT-2 → Pythia-70M | ⅙ | **92%** | 83% | 18% | 15% | 7% | 65% |
+|  | Pythia-70M → GPT-2 | ⅚ | **97%** | 94% | 18% | 9% | 7% | 59% |
+|  | Pythia-160M-dedup → Pythia-70M | ⅓ | **95%** | 89% | 21% | 14% | 7% | 16% |
+|  | GPT-2 → Pythia-160M | ⅓ | **95%** | 89% | 19% | 19% | 7% | 73% |
+| recipe (39 / 25) | GPT-2 → Pythia-70M | ⅙ | **85%** | 76% | 7% | 7% | 4% | 36% |
+|  | Pythia-70M → GPT-2 | ⅔ | **82%** | 80% | 10% | 3% | 4% | 21% |
+|  | Pythia-160M-dedup → Pythia-70M | ½ | **77%** | 64% | 8% | 10% | 4% | 15% |
+|  | GPT-2 → Pythia-160M | ⅔ | **90%** | 84% | 4% | 4% | 4% | 18% |
+
+In all 12 runs the key lands 77–97% of words. The controls stay near chance
+everywhere except the physics passage (point 3 below explains why). The recipe is the hardest passage. Direction matters little: GPT-2 →
+Pythia and Pythia → GPT-2 score within a few points of each other.
+
+**What this does and doesn't show.**
+
+1. **Geometry, not recall.** The paper's headline is that a model can use
+   knowledge only the donor has. Models this small know too few facts to test
+   that. What survives at this scale is the precondition: one rigid map,
+   fit on unrelated sentences, carries one model's words into the other's
+   space well enough that the recipient recognises them.
+2. **The test is easy by design.** Retrieval is among the 30-odd words of
+   one passage, not a full vocabulary. Chance is 4–7%, so the key is doing
+   real work, but a 50,000-way test would score lower.
+3. **A control that beats chance, and why.** On the physics passage the
+   random and shuffled controls reach 9–21% against 7% chance. That is
+   *hubness*, not partial alignment. "The" is 7 of its 37 words, and a map
+   that carries everything toward the middle of the cloud keeps landing on a
+   "the". Re-running the random rotation 20 times at two depths (GPT-2 →
+Pythia-70M, depths ⅙ and ½), it retrieved
+   "the" for 79–89% of all words, and its accuracy (16–19%) matches the share
+   of the passage that is "the" (7/37 = 19%). Chance as computed assumes
+   uniform guessing, so a frequent function word can lift a control above it.
+4. **Much of it is token identity.** At depth 0 (the embedding layer, before
+   any context) the key already scores 51–78% (median 72%). Small models'
+   residual streams are dominated by *which token this is*, and that is the
+   easiest thing to align. The best depth is always inside the stack (⅙ to
+   ⅚ of the way through), never the embedding or the last layer. The last
+   layer is the worst of the 7 depths in 10 of the 12 runs (down to 15%),
+   because each model reshapes it toward its own next-token prediction; the
+   paper found the same.
+5. **It isn't a lookup table.** Accuracy on *unseen* words (absent from the
+   fit corpus entirely) is 64–94%, only 2–13 points below overall and far
+   above the controls. The map transfers structure, not memorised pairs.
+6. **The shared structure is high-dimensional.** Restricting both models to
+   their top-k principal components (tour paragraph, GPT-2 → Pythia-70M, best
+   depth): 2 PCs give 47%, 32 give 75%, 128 give 100%. Agreement is spread
+   across many directions, not concentrated in a few.
+7. **The 3D view is a shadow.** The app projects each depth's words to 3D for
+   display, so on-screen distances only partly reflect the real ones. The
+   retrieval matrix beside it is computed in full dimension and is the
+   faithful view.

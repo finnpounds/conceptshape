@@ -43,6 +43,7 @@ Thumbs.db
 !frontend/public/gallery/**/*.json
 # Experiment corpora + results — committed for reproducibility of docs/experiments.md
 !backend/scripts/ai_topology_*.json
+!backend/scripts/platos_key_results.json
 
 # Build artifacts
 *.tsbuildinfo

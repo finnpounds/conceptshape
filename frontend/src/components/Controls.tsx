@@ -3,8 +3,12 @@
 import { useCallback } from "react";
 import { useExplorerStore } from "@/store/explorer";
 import { useState } from "react";
-import { analyzeText, analyzeAnchors, runComparison, probeConceptsAPI, steerConcepts } from "@/lib/api";
+import {
+  analyzeText, analyzeAnchors, runComparison, probeConceptsAPI, steerConcepts,
+  alignModels, toAlignData,
+} from "@/lib/api";
 import { exportTrajectoriesSTL } from "@/lib/stlExport";
+import RetrievalMatrix from "@/components/RetrievalMatrix";
 
 const TOKEN_COLORS = [
   "#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4",
@@ -97,6 +101,10 @@ export default function Controls() {
     steerOriginalTrajectories, steerGenerationOriginal, steerGenerationSteered,
     steerNLayers, isSteerLoading, setIsSteerLoading,
     steerError, setSteerError, setSteerData,
+    // Plato's Key
+    alignModelA, alignModelB, setAlignModels,
+    alignData, setAlignData, alignMorph, setAlignMorph, playAlignSnap,
+    isAlignLoading, setIsAlignLoading, alignError, setAlignError,
   } = useExplorerStore();
 
   const [probeCustomInput, setProbeCustomInput] = useState("");
@@ -232,6 +240,20 @@ export default function Controls() {
     }
   }, [inputText, steerPositive, steerNegative, steerLayer, steerStrength]);
 
+  // --- Plato's Key ---
+  const handleAlign = useCallback(async () => {
+    if (!inputText.trim() || alignModelA === alignModelB) return;
+    setIsAlignLoading(true);
+    setAlignError(null);
+    try {
+      setAlignData(toAlignData(await alignModels(inputText, alignModelA, alignModelB)));
+    } catch (err) {
+      setAlignError(err instanceof Error ? err.message : "Alignment failed");
+    } finally {
+      setIsAlignLoading(false);
+    }
+  }, [inputText, alignModelA, alignModelB]);
+
   const toggleProbeCategory = (id: string) => {
     setProbeSelectedCategories(
       probeSelectedCategories.includes(id)
@@ -294,15 +316,23 @@ export default function Controls() {
   const hasCompareData = compareData.length > 0;
   const hasProbeData = probeResults.length > 0;
   const hasSteerData = steerOriginalTrajectories.length > 0;
-  const hasAnyData = hasAbsoluteData || hasAnchorData || hasCompareData || hasProbeData || hasSteerData;
+  const hasAlignData = alignData !== null;
+  const hasAnyData =
+    hasAbsoluteData || hasAnchorData || hasCompareData || hasProbeData || hasSteerData || hasAlignData;
   const steerMaxLayer = (steerNLayers || 6) - 1;
+  // Plato's Key: the scrubber walks matched depth steps, not one model's layers.
+  const alignStepCount = alignData?.steps.length ?? 0;
+  const alignStep = Math.min(Math.max(0, Math.round(currentLayer)), Math.max(0, alignStepCount - 1));
+  const alignCur = alignData?.steps[alignStep];
   // Layer count of whatever view is active (each view carries its own data).
   const anchorNLayers = Math.max(0, (anchorTrajectories[0]?.positions.length ?? 1) - 1);
   const activeNLayers =
     viewMode === "probe"  ? probeNLayers :
     viewMode === "steer"  ? steerNLayers :
     viewMode === "anchor" ? anchorNLayers :
+    viewMode === "align"  ? Math.max(0, alignStepCount - 1) :
     nLayers;
+  const pct = (x: number) => `${Math.round(x * 100)}%`;
   const probeCount = probeSelectedCategories.reduce(
     (n, cat) => n + (CONCEPT_VOCABULARY[cat]?.length ?? 0), 0
   ) + probeCustomConcepts.length;
@@ -330,10 +360,10 @@ export default function Controls() {
       </div>
 
       {/* View Mode */}
-      {(hasAbsoluteData || hasAnchorData || hasCompareData || hasProbeData || hasSteerData) && (
+      {hasAnyData && (
         <div className="control-section">
           <label className="control-label">View Mode</label>
-          <div className="method-toggle">
+          <div className="method-toggle view-modes">
             <button
               className={`method-btn ${viewMode === "absolute" ? "active" : ""}`}
               onClick={() => setViewMode("absolute")}
@@ -374,12 +404,20 @@ export default function Controls() {
             >
               Steer
             </button>
+            <button
+              className={`method-btn ${viewMode === "align" ? "active" : ""}`}
+              onClick={() => setViewMode("align")}
+              disabled={!hasAlignData}
+              title="Plato's Key — one rotation carries one model's words into another's space"
+            >
+              Key
+            </button>
           </div>
         </div>
       )}
 
       {/* Model Info */}
-      {modelName && viewMode !== "compare" && (
+      {modelName && viewMode !== "compare" && viewMode !== "align" && (
         <div className="control-section">
           <div className="info-row">
             <span className="info-label">Model</span>
@@ -431,8 +469,58 @@ export default function Controls() {
         </div>
       )}
 
-      {/* Token Legend — not shown in compare mode */}
-      {tokens.length > 0 && viewMode !== "compare" && (
+      {/* Plato's Key legend + the key itself (random rotation ↔ fitted) */}
+      {viewMode === "align" && alignData && alignCur && (
+        <div className="control-section">
+          <div className="info-row">
+            <span>
+              <span className="model-legend-dot" style={{ color: MODEL_COLORS[0] }}>●</span>
+              <span className="info-value">{alignData.modelA}</span>
+            </span>
+            <span className="info-label">
+              donor · {alignData.dA}d · layer {alignCur.layerA}/{alignData.nLayersA}
+            </span>
+          </div>
+          <div className="info-row">
+            <span>
+              <span className="model-legend-dot" style={{ color: MODEL_COLORS[1] }}>●</span>
+              <span className="info-value">{alignData.modelB}</span>
+            </span>
+            <span className="info-label">
+              recipient · {alignData.dB}d · layer {alignCur.layerB}/{alignData.nLayersB}
+            </span>
+          </div>
+          <div className="slider-header" style={{ marginTop: 10 }}>
+            <label className="control-label" style={{ marginBottom: 0 }}>
+              Key ·{" "}
+              {alignMorph <= 0.01 ? "random rotation" : alignMorph >= 0.99 ? "fitted" : "blending"}
+            </label>
+            <div className="playback-controls">
+              <button onClick={playAlignSnap} className="playback-btn"
+                title="Replay: random rotation → fitted key">▶</button>
+            </div>
+          </div>
+          <input
+            type="range" min={0} max={1} step={0.01} value={alignMorph}
+            onChange={(e) => setAlignMorph(parseFloat(e.target.value))}
+            className="layer-slider"
+            aria-label="Blend from random rotation to fitted key"
+          />
+          <div className="info-row">
+            <span className="info-label">random rotation</span>
+            <span className="info-label">fitted key</span>
+          </div>
+          <p className="lens-hint" style={{ marginTop: 6, marginBottom: 0 }}>
+            red = {alignData.modelA}’s words mapped into {alignData.modelB}’s space ·
+            line = to the same word · green if it is the nearest {alignData.modelB} word
+            in all {alignData.dB} dims. The 3D view is a 3-axis shadow; trust the
+            colors and the matrix. * = word never seen while fitting.
+          </p>
+        </div>
+      )}
+
+      {/* Token Legend — not shown in compare / align mode */}
+      {tokens.length > 0 && viewMode !== "compare" && viewMode !== "align" && (
         <div className="control-section">
           <label className="control-label">Tokens</label>
           <div className="token-legend">
@@ -453,7 +541,9 @@ export default function Controls() {
         <div className="control-section">
           <div className="slider-header">
             <label className="control-label">
-              Layer {Math.floor(currentLayer)} / {activeNLayers}
+              {viewMode === "align" && alignData && alignCur
+                ? `Depth ${Math.round(alignCur.fraction * 100)}% · L${alignCur.layerA} ↔ L${alignCur.layerB}`
+                : `Layer ${Math.floor(currentLayer)} / ${activeNLayers}`}
             </label>
             <div className="playback-controls">
               <button onClick={() => setCurrentLayer(0)} className="playback-btn" title="Reset">⟲</button>
@@ -550,6 +640,105 @@ export default function Controls() {
         </div>
       )}
 
+      {/* Plato's Key — results at the current depth */}
+      {viewMode === "align" && alignData && alignCur && (
+        <>
+          <div className="control-section">
+            <label className="control-label">Held-out word retrieval</label>
+            <div className="key-headline">
+              <span className="key-big">{pct(alignCur.acc)}</span>
+              <span className="key-big-sub">
+                {Math.round(alignCur.acc * alignData.words.length)} of {alignData.words.length} words:
+                {" "}{alignData.modelB} finds the word {alignData.modelA} meant
+              </span>
+            </div>
+            <div className="info-row">
+              <span className="info-label">words never seen in fitting</span>
+              <span className="info-value">
+                {alignCur.accNovel === null ? "—" : `${pct(alignCur.accNovel)} of ${alignData.nNovel}`}
+              </span>
+            </div>
+            <div className="info-row">
+              <span className="info-label">control: random rotation</span>
+              <span className="info-value">{pct(alignCur.accRandom)}</span>
+            </div>
+            <div className="info-row">
+              <span className="info-label">control: shuffled-pair fit</span>
+              <span className="info-value">{pct(alignCur.accShuffled)}</span>
+            </div>
+            <div className="info-row">
+              <span className="info-label">chance</span>
+              <span className="info-value">{pct(alignData.chance)}</span>
+            </div>
+
+            <div className="key-bars" role="list" aria-label="Retrieval accuracy at each depth">
+              {alignData.steps.map((s, i) => (
+                <button
+                  key={i}
+                  role="listitem"
+                  className={`key-bar-col ${i === alignStep ? "active" : ""}`}
+                  onClick={() => { setIsPlaying(false); setCurrentLayer(i); }}
+                  title={
+                    `depth ${Math.round(s.fraction * 100)}% (L${s.layerA} ↔ L${s.layerB}): ` +
+                    `key ${pct(s.acc)} · random ${pct(s.accRandom)} · shuffled ${pct(s.accShuffled)}`
+                  }
+                >
+                  <span className="key-bar" style={{ height: `${Math.max(2, s.acc * 100)}%` }} />
+                  <span className="key-bar-ctrl"
+                    style={{ bottom: `${Math.max(s.accRandom, s.accShuffled) * 100}%` }} />
+                </button>
+              ))}
+            </div>
+            <div className="info-row">
+              <span className="info-label">embeddings</span>
+              <span className="info-label">final layer</span>
+            </div>
+            <p className="lens-hint" style={{ marginTop: 4, marginBottom: 0 }}>
+              bars: the fitted key at each depth · white tick: best control. One
+              key per depth, fit on {alignData.nFitWords} words from{" "}
+              {alignData.nFitSentences} other sentences — none from this text.
+            </p>
+          </div>
+
+          <div className="control-section">
+            <label className="control-label">Retrieval matrix · all {alignData.dB} dims</label>
+            <RetrievalMatrix
+              heatAligned={alignData.heatAligned[alignStep] ?? []}
+              heatRandom={alignData.heatRandom[alignStep] ?? []}
+              morph={alignMorph}
+              words={alignData.words.map((w) => w.word)}
+              donor={alignData.modelA}
+              recipient={alignData.modelB}
+            />
+          </div>
+
+          {alignData.dims.length > 1 && (
+            <div className="control-section">
+              <label className="control-label">How many dimensions does the key need?</label>
+              <div className="recon-error-bar">
+                {alignData.dims.map((d) => (
+                  <div
+                    key={d.k}
+                    className="recon-bar-seg"
+                    style={{ height: `${Math.max(4, d.acc * 100)}%`, background: "#7ee787" }}
+                    title={`top ${d.k} principal components: ${pct(d.acc)}`}
+                  />
+                ))}
+              </div>
+              <div className="info-row">
+                <span className="info-label">{alignData.dims[0].k} PCs</span>
+                <span className="info-label">all {alignData.dims[alignData.dims.length - 1].k}</span>
+              </div>
+              <p className="lens-hint" style={{ marginTop: 4, marginBottom: 0 }}>
+                the key re-fit inside each model’s top-k principal components, at
+                the best depth ({Math.round(alignData.steps[alignData.bestStep].fraction * 100)}%).
+                A few dozen shared axes carry most of it.
+              </p>
+            </div>
+          )}
+        </>
+      )}
+
       {/* Spread — every 3D view scales by it */}
       {hasAnyData && (
         <div className="control-section">
@@ -641,7 +830,7 @@ export default function Controls() {
       )}
 
       {/* BOS — applies to absolute, anchor, compare and steer scenes */}
-      {(hasAbsoluteData || hasCompareData || hasAnchorData || hasSteerData) && (
+      {(hasAbsoluteData || hasCompareData || hasAnchorData || hasSteerData) && viewMode !== "align" && (
         <div className="control-section">
           <label className="control-label">
             <input type="checkbox" checked={hideBOS}
@@ -652,7 +841,8 @@ export default function Controls() {
       )}
 
       {/* Export — 3D-print the trajectories */}
-      {(hasAbsoluteData || hasAnchorData) && viewMode !== "compare" && viewMode !== "probe" && (
+      {(hasAbsoluteData || hasAnchorData) &&
+        viewMode !== "compare" && viewMode !== "probe" && viewMode !== "align" && (
         <div className="control-section">
           <button className="preset-btn" style={{ width: "100%", padding: 7 }}
             onClick={handleExportSTL}
@@ -828,6 +1018,58 @@ export default function Controls() {
           {isCompareLoading ? "Running (may take ~30s for new models)..." : "Run Comparison"}
         </button>
         {compareError && <p className="error-text">{compareError}</p>}
+      </div>
+
+      {/* Plato's Key — one rotation between two models */}
+      <div className="control-section">
+        <label className="control-label">Plato’s Key · one rotation between models</label>
+        <p className="lens-hint">
+          fit a single rotation + scale that carries one model’s word
+          representations into another’s, then test it on your text: which of
+          the recipient’s words does each mapped word land nearest?
+        </p>
+        <div className="key-model-row">
+          <label className="info-label" htmlFor="key-donor">donor</label>
+          <select id="key-donor" className="key-select" value={alignModelA}
+            onChange={(e) => setAlignModels(e.target.value, alignModelB)}>
+            {AVAILABLE_MODELS.map((m) => (
+              <option key={m.id} value={m.id} disabled={m.id === alignModelB}>
+                {m.label} · {m.note}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="key-model-row">
+          <label className="info-label" htmlFor="key-recipient">recipient</label>
+          <select id="key-recipient" className="key-select" value={alignModelB}
+            onChange={(e) => setAlignModels(alignModelA, e.target.value)}>
+            {AVAILABLE_MODELS.map((m) => (
+              <option key={m.id} value={m.id} disabled={m.id === alignModelA}>
+                {m.label} · {m.note}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="anchor-presets" style={{ marginBottom: 6 }}>
+          <button className="preset-btn" onClick={() => setAlignModels(alignModelB, alignModelA)}
+            title="Swap donor and recipient">⇄ swap</button>
+          <button className="preset-btn" onClick={() => setAlignModels("gpt2", "pythia-70m")}
+            title="Different families, different widths (768 → 512)">cross-family</button>
+          <button className="preset-btn" onClick={() => setAlignModels("pythia-160m-deduped", "pythia-70m")}
+            title="Same family and training data, different sizes (768 → 512)">same family</button>
+        </div>
+        <button className="anchor-compute-btn" onClick={handleAlign}
+          disabled={isAlignLoading || !inputText.trim() || alignModelA === alignModelB}>
+          {isAlignLoading ? "Fitting the key… (first run ~30s)" : "Fit the Key"}
+        </button>
+        {alignError && <p className="error-text">{alignError}</p>}
+        <p className="lens-hint" style={{ marginTop: 6, marginBottom: 0 }}>
+          Geometry, not recall: Plato’s Key (Stanford Hazy Research, 2026) swaps
+          keys between 1.5B–27B models and the recipient recalls the donor’s
+          fact. Models this small barely recall facts, so this tests the premise
+          underneath — one rigid map that holds on words it never saw. Use a
+          sentence or more; with three words, chance is 33%.
+        </p>
       </div>
 
       {/* Steering — representation engineering */}

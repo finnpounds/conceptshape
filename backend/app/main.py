@@ -7,6 +7,7 @@ Endpoints:
     POST /compare         — same text through several models (CKA / Procrustes)
     POST /probe           — concept vocabulary in anchor-relative space
     POST /steer           — activation steering (original vs steered)
+    POST /align           — Plato's Key: rotate one model's words into another's
     POST /analyze-batch   — many lines in one shared PCA basis (song mode)
     POST /text-shape      — persistent homology of one text's activation cloud
     POST /compare-shapes  — pairwise topological distances between texts
@@ -41,6 +42,7 @@ from app.alignment import (
     word_groups,
     word_level,
 )
+from app.plato import compute_alignment
 from app.probe import compute_probe_positions, get_concept_category
 from app.topology import TopologyAnalyzer
 
@@ -677,6 +679,94 @@ def steer(req: SteerRequest):
         explained_variance=ev,
         model_name=_extractor.model_name,
     )
+
+
+# --- Plato's Key: one rotation between two models ---
+
+class AlignRequest(BaseModel):
+    model_config = _NO_PROTECTED_NS
+    text: str = Field(..., min_length=1, max_length=600)
+    model_a: str = Field(default="gpt2")        # donor: its words get rotated
+    model_b: str = Field(default="pythia-70m")  # recipient: the frame they land in
+
+
+class AlignWord(BaseModel):
+    word: str
+    novel: bool                    # never appears in the fit corpus
+    b: list[list[float]]           # [n_steps][3] recipient's own representation
+    aligned: list[list[float]]     # [n_steps][3] donor's, mapped by the fitted key
+    random: list[list[float]]      # [n_steps][3] donor's, mapped by a random rotation
+    correct: list[bool]            # [n_steps] nearest recipient word is the same word
+    match: list[int]               # [n_steps] index of that nearest recipient word
+
+
+class AlignStep(BaseModel):
+    fraction: float
+    layer_a: int
+    layer_b: int
+    acc: float                     # held-out retrieval with the fitted key
+    acc_novel: float | None        # same, words absent from the fit corpus only
+    acc_random: float              # control: random rotation
+    acc_shuffled: float            # control: rotation fit on shuffled pairs
+    cos: float
+    scale: float
+
+
+class AlignDim(BaseModel):
+    k: int
+    acc: float
+
+
+class AlignResponse(BaseModel):
+    model_config = _NO_PROTECTED_NS
+    model_a: str
+    model_b: str
+    n_layers_a: int
+    n_layers_b: int
+    d_a: int
+    d_b: int
+    words: list[AlignWord]
+    steps: list[AlignStep]
+    chance: float
+    n_fit_words: int
+    n_fit_sentences: int
+    n_novel: int
+    best_step: int
+    dims: list[AlignDim]
+    # [n_steps][n_words][n_words] retrieval matrices, 0 = nearest in that row
+    # (full-dimensional distances; the 3D scene is only a projection).
+    heat_aligned: list[list[list[int]]]
+    heat_random: list[list[list[int]]]
+    explained_variance: list[list[float]]  # [n_steps][3] — PCA is per depth
+
+
+@app.post("/align", response_model=AlignResponse)
+@_serialized
+def align(req: AlignRequest):
+    """
+    Plato's Key (Cheng, Liu, Yau, Ré 2026) on small models: fit one rotation +
+    one scale per depth from model A's word representations into model B's, on
+    a fixed ~850-word corpus, then test it on the request text — which of B's
+    words does each mapped A word land nearest? Returns per-depth accuracy with
+    random-rotation and shuffled-pair controls, a principal-component sweep, and
+    3D positions in B's frame. Geometry only: factual-recall transfer needs
+    models far larger than these.
+    """
+    for name in (req.model_a, req.model_b):
+        if name not in SUPPORTED_MODELS:
+            raise HTTPException(400, f"Unsupported model '{name}'. Choose from: {SUPPORTED_MODELS}")
+    if req.model_a == req.model_b:
+        raise HTTPException(400, "Pick two different models.")
+    try:
+        ext_a = _get_or_load_model(req.model_a)
+        ext_b = _get_or_load_model(req.model_b)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(500, f"Model loading failed: {e}")
+    try:
+        result = compute_alignment(ext_a, ext_b, req.text)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return AlignResponse(model_a=req.model_a, model_b=req.model_b, **result)
 
 
 # --- Batch analysis for song mode (Milestone 7) ---

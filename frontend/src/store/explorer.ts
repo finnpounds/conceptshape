@@ -43,6 +43,52 @@ export interface PairMetrics {
   n_samples?: number;   // aligned words the metrics were computed on
 }
 
+// Plato's Key view — one rotation + scale from a donor model (A) into a
+// recipient model's (B) space, tested by held-out word retrieval.
+export interface AlignWord {
+  word: string;
+  novel: boolean;        // absent from the fit corpus
+  b: number[][];         // [n_steps][3] recipient's own representation
+  aligned: number[][];   // [n_steps][3] donor's, mapped by the fitted key
+  random: number[][];    // [n_steps][3] donor's, mapped by a random rotation
+  correct: boolean[];    // [n_steps] full-dimensional nearest neighbour is the same word
+  match: number[];       // [n_steps] index of that nearest recipient word
+}
+
+export interface AlignStep {
+  fraction: number;
+  layerA: number;
+  layerB: number;
+  acc: number;
+  accNovel: number | null;
+  accRandom: number;
+  accShuffled: number;
+  cos: number;
+  scale: number;
+}
+
+export interface AlignData {
+  modelA: string;
+  modelB: string;
+  nLayersA: number;
+  nLayersB: number;
+  dA: number;
+  dB: number;
+  words: AlignWord[];
+  steps: AlignStep[];
+  chance: number;
+  nFitWords: number;
+  nFitSentences: number;
+  nNovel: number;
+  bestStep: number;
+  dims: { k: number; acc: number }[];
+  heatAligned: number[][][]; // [n_steps][donor word][recipient word], 0 = nearest
+  heatRandom: number[][][];
+  explainedVariance: number[][]; // [n_steps][3] — the 3D basis is per depth
+}
+
+export type ViewMode = "absolute" | "anchor" | "compare" | "probe" | "steer" | "align";
+
 // Position 0 is the BOS attention sink. The backend keeps it out of every
 // PCA fit and scales the scene to the content tokens, so BOS can legitimately
 // land outside the [-1, 1] box (≈2x at mid layers, ≈3.5x in the steer view).
@@ -73,7 +119,7 @@ interface ExplorerState {
   modelName: string;
 
   // Anchor-relative view data (M3)
-  viewMode: "absolute" | "anchor" | "compare" | "probe" | "steer";
+  viewMode: ViewMode;
   anchorInputs: string[];
   anchorTrajectories: TokenTrajectory[];
   anchorMarkers: AnchorMarker[];
@@ -116,6 +162,15 @@ interface ExplorerState {
   compareLayer: number; // 0-1 fraction (normalised depth across models)
   isCompareLoading: boolean;
   compareError: string | null;
+
+  // Plato's Key view data
+  alignModelA: string; // donor — its words get rotated
+  alignModelB: string; // recipient — the frame they land in
+  alignData: AlignData | null;
+  alignMorph: number;  // display blend: 0 = random rotation, 1 = fitted key
+  alignSnapping: boolean; // animating alignMorph 0 → 1
+  isAlignLoading: boolean;
+  alignError: string | null;
 
   // UI state
   currentLayer: number;
@@ -168,7 +223,7 @@ interface ExplorerState {
   setProbeCustomConcepts: (concepts: string[]) => void;
 
   // Actions — anchor
-  setViewMode: (mode: "absolute" | "anchor" | "compare" | "probe" | "steer") => void;
+  setViewMode: (mode: ViewMode) => void;
   setAnchorInputs: (inputs: string[]) => void;
   setAnchorData: (data: {
     anchorTrajectories: TokenTrajectory[];
@@ -205,6 +260,14 @@ interface ExplorerState {
   setCompareLayer: (layer: number) => void;
   setIsCompareLoading: (loading: boolean) => void;
   setCompareError: (error: string | null) => void;
+
+  // Actions — Plato's Key
+  setAlignModels: (modelA: string, modelB: string) => void;
+  setAlignData: (data: AlignData) => void;
+  setAlignMorph: (t: number) => void;
+  playAlignSnap: () => void;
+  setIsAlignLoading: (loading: boolean) => void;
+  setAlignError: (error: string | null) => void;
 }
 
 const DEFAULT_ANCHORS = ["self", "other", "world", "logic"];
@@ -263,6 +326,16 @@ export const useExplorerStore = create<ExplorerState>((set) => ({
   compareLayer: 0,
   isCompareLoading: false,
   compareError: null,
+
+  // Plato's Key defaults — cross-family, and the widths differ (768 → 512),
+  // so the key is a semi-orthogonal map, not a square rotation.
+  alignModelA: "gpt2",
+  alignModelB: "pythia-70m",
+  alignData: null,
+  alignMorph: 1,
+  alignSnapping: false,
+  isAlignLoading: false,
+  alignError: null,
 
   // UI defaults
   currentLayer: 0,
@@ -381,4 +454,22 @@ export const useExplorerStore = create<ExplorerState>((set) => ({
   setCompareLayer: (layer) => set({ compareLayer: layer }),
   setIsCompareLoading: (loading) => set({ isCompareLoading: loading }),
   setCompareError: (error) => set({ compareError: error }),
+
+  // Plato's Key actions
+  setAlignModels: (modelA, modelB) => set({ alignModelA: modelA, alignModelB: modelB }),
+  setAlignData: (data) =>
+    set({
+      alignData: data,
+      viewMode: "align",
+      // Open at the depth where the key works best, and play the snap from
+      // "random rotation" to "fitted key" once.
+      currentLayer: data.bestStep,
+      isPlaying: false,
+      alignMorph: 0,
+      alignSnapping: true,
+    }),
+  setAlignMorph: (t) => set({ alignMorph: t, alignSnapping: false }),
+  playAlignSnap: () => set({ alignMorph: 0, alignSnapping: true }),
+  setIsAlignLoading: (loading) => set({ isAlignLoading: loading }),
+  setAlignError: (error) => set({ alignError: error }),
 }));

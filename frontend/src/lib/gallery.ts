@@ -9,13 +9,15 @@ import { useExplorerStore } from "@/store/explorer";
 import { useCorpusStore, type TextShapeResult } from "@/store/corpus";
 import { useTrainingStore } from "@/store/training";
 import { useUIStore } from "@/store/ui";
-import type {
-  AnalyzeResponse,
-  AnchorAnalyzeResponse,
-  CompareResponse,
-  ProbeResponse,
-  SteerResponse,
-  CorpusCompareResponse,
+import {
+  toAlignData,
+  type AlignResponse,
+  type AnalyzeResponse,
+  type AnchorAnalyzeResponse,
+  type CompareResponse,
+  type ProbeResponse,
+  type SteerResponse,
+  type CorpusCompareResponse,
 } from "./api";
 
 export type GalleryMode = "explore" | "corpus" | "song" | "training";
@@ -25,6 +27,7 @@ export type GallerySubMode =
   | "compare"
   | "probe"
   | "steer"
+  | "align"
   | "corpus"
   | "song"
   | "training";
@@ -187,6 +190,12 @@ export async function applyExample(entry: GalleryEntry): Promise<void> {
         steerNLayers: d.n_layers,
         steerExplainedVariance: d.explained_variance,
       });
+    } else if (entry.subMode === "align") {
+      const d = await fetchEntryData<AlignResponse>(entry);
+      if (typeof entry.params.text === "string")
+        explorer.setInputText(entry.params.text);
+      explorer.setAlignModels(d.model_a, d.model_b);
+      explorer.setAlignData(toAlignData(d)); // opens at the best depth and plays the snap
     }
   } else if (entry.mode === "corpus") {
     ui.setAppMode("corpus");

@@ -17,13 +17,14 @@ layers, each token moves, bends, and clusters — picking up context from its
 neighbours. This tool extracts that hidden motion (the *residual stream*) and
 renders it as something you can orbit, scrub, and explore in your browser.
 
-Six things to explore:
+Seven things to explore:
 
 | Mode | Question it answers |
 |------|---------------------|
 | **Trajectories** | How does a word's representation evolve through the layers? (+ attention edges) |
 | **Anchor view** | What if we describe each word by its *distance to reference concepts* instead of raw coordinates? |
 | **Cross-model compare** | Do *different models* build the same internal geometry? (CKA + Procrustes) |
+| **Plato's Key** | Can *one rotation* carry one model's words into another's, for text the rotation never saw? (vs a random-rotation control) |
 | **Concept probe** | Drop dozens of concepts into the space — do they self-organize by meaning? |
 | **Corpus topology** | Does philosophy have a different *topological shape* than poetry or physics? (persistent homology) |
 | **Training time-lapse** | Watch concept geometry crystallize across a model's training run (300B tokens) |
@@ -54,6 +55,12 @@ Small, honest studies run with the tool's own backend — full writeups in
   perfect-looking 100% separation that dissolves, under layer/metric sweeps and a
   homology-dimension decomposition, into a single era-confounded scalar. A study
   that fails the right way.
+- **Can one rotation translate between two models?** A small replication of the
+  geometry behind *Plato's Key*. One orthogonal map, fit on 850 words of
+  unrelated sentences, lets Pythia-70M pick out which word GPT-2 meant in an
+  unseen passage 97% of the time at mid-depth (random rotation: 7%). It shows
+  shared geometry, not the paper's fact transfer, and much of it is token
+  identity.
 
 ## How it's deployed (and why it always works)
 
