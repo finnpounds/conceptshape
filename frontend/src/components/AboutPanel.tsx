@@ -63,8 +63,9 @@ export default function AboutPanel() {
             <b>Plato’s Key</b> — fit one rotation between two models on some
             sentences, then hand one model the other’s rotated words from a text
             it never saw: does it recognise them? A random rotation is the
-            control. It tests the geometry behind the paper, not its
-            fact-transfer result.
+            control. The <b>key swap</b> (precomputed on 1.5B models) tests the
+            paper’s fact-transfer claim: put Pythia’s rotated idea of Germany
+            where Qwen was holding France, and see if it says Berlin.
           </li>
           <li>
             <b>Concept probe</b> — embed dozens of concepts and watch them

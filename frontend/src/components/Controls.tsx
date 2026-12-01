@@ -104,6 +104,7 @@ export default function Controls() {
     // Plato's Key
     alignModelA, alignModelB, setAlignModels,
     alignData, setAlignData, alignMorph, setAlignMorph, playAlignSnap,
+    keySwapOpen, setKeySwapOpen,
     isAlignLoading, setIsAlignLoading, alignError, setAlignError,
   } = useExplorerStore();
 
@@ -643,6 +644,17 @@ export default function Controls() {
       {/* Plato's Key — results at the current depth */}
       {viewMode === "align" && alignData && alignCur && (
         <>
+          <div className="control-section">
+            <label className="control-label">Does the key carry facts?</label>
+            <p className="lens-hint" style={{ marginTop: 0 }}>
+              Models this small barely know facts. On two 1.5B models, a rotated
+              key can make one recall the other’s subject (precomputed).
+            </p>
+            <button className="anchor-compute-btn" onClick={() => setKeySwapOpen(!keySwapOpen)}>
+              {keySwapOpen ? "Hide the key swap" : "Open the key swap →"}
+            </button>
+          </div>
+
           <div className="control-section">
             <label className="control-label">Held-out word retrieval</label>
             <div className="key-headline">

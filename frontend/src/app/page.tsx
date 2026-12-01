@@ -9,6 +9,7 @@ import Hero from "@/components/Hero";
 import Tour from "@/components/Tour";
 import AboutPanel from "@/components/AboutPanel";
 import BackendStatus from "@/components/BackendStatus";
+import KeySwapStage from "@/components/KeySwapStage";
 import { useUIStore } from "@/store/ui";
 import { GITHUB_URL } from "@/lib/config";
 
@@ -99,6 +100,7 @@ export default function Home() {
          <TrainingViewport />}
 
         {/* Showcase overlays live above the active viewport */}
+        {appMode === "explore" && <KeySwapStage />}
         <Tour />
       </div>
 

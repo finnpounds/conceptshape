@@ -171,6 +171,7 @@ interface ExplorerState {
   alignSnapping: boolean; // animating alignMorph 0 → 1
   isAlignLoading: boolean;
   alignError: string | null;
+  keySwapOpen: boolean; // the precomputed 1.5B fact-swap stage over the viewport
 
   // UI state
   currentLayer: number;
@@ -268,6 +269,7 @@ interface ExplorerState {
   playAlignSnap: () => void;
   setIsAlignLoading: (loading: boolean) => void;
   setAlignError: (error: string | null) => void;
+  setKeySwapOpen: (open: boolean) => void;
 }
 
 const DEFAULT_ANCHORS = ["self", "other", "world", "logic"];
@@ -336,6 +338,7 @@ export const useExplorerStore = create<ExplorerState>((set) => ({
   alignSnapping: false,
   isAlignLoading: false,
   alignError: null,
+  keySwapOpen: false,
 
   // UI defaults
   currentLayer: 0,
@@ -472,4 +475,5 @@ export const useExplorerStore = create<ExplorerState>((set) => ({
   playAlignSnap: () => set({ alignMorph: 0, alignSnapping: true }),
   setIsAlignLoading: (loading) => set({ isAlignLoading: loading }),
   setAlignError: (error) => set({ alignError: error }),
+  setKeySwapOpen: (open) => set({ keySwapOpen: open }),
 }));

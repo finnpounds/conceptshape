@@ -24,7 +24,7 @@ Seven things to explore:
 | **Trajectories** | How does a word's representation evolve through the layers? (+ attention edges) |
 | **Anchor view** | What if we describe each word by its *distance to reference concepts* instead of raw coordinates? |
 | **Cross-model compare** | Do *different models* build the same internal geometry? (CKA + Procrustes) |
-| **Plato's Key** | Can *one rotation* carry one model's words into another's, for text the rotation never saw? (vs a random-rotation control) |
+| **Plato's Key** | Can *one rotation* carry one model's words into another's, for text the rotation never saw? (vs a random-rotation control). Plus the **key swap**: does a rotated hidden state from Pythia-1.4B make Qwen2.5-1.5B recall the donor's fact? (precomputed offline) |
 | **Concept probe** | Drop dozens of concepts into the space — do they self-organize by meaning? |
 | **Corpus topology** | Does philosophy have a different *topological shape* than poetry or physics? (persistent homology) |
 | **Training time-lapse** | Watch concept geometry crystallize across a model's training run (300B tokens) |
@@ -61,6 +61,14 @@ Small, honest studies run with the tool's own backend — full writeups in
   unseen passage 97% of the time at mid-depth (random rotation: 7%). It shows
   shared geometry, not the paper's fact transfer, and much of it is token
   identity.
+- **Does a rotated key carry facts between 1.5B models?** The paper's
+  functional test, run offline on Pythia-1.4B and Qwen2.5-1.5B. One rotation,
+  fit on 124 facts about other subjects, makes the recipient give the donor's
+  subject's answer in 52–53% of 1,224 held-out swaps in each direction
+  (random rotation: 0–2%). That keeps 56–64% of what the recipient's own key
+  achieves, at the low end of the paper's 60–93%. Adding ten times more fit
+  data from neutral sentences made the geometric match *better* and the swap
+  much *worse* (13–16%).
 
 ## How it's deployed (and why it always works)
 

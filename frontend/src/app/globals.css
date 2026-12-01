@@ -1398,6 +1398,119 @@ body {
   min-height: 28px;
 }
 
+/* Plato's Key fact swap — a stage over the viewport (top-centre, leaving the
+   bottom free for the tour card). */
+.swap-stage {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  width: min(720px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  overflow-y: auto;
+  background: rgba(17, 17, 24, 0.95);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px 18px 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+.swap-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.swap-kicker {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.swap-title { font-size: 17px; margin: 2px 0 0; font-weight: 600; }
+.swap-arrow { color: var(--text-dim); }
+.swap-close {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  border-radius: 4px;
+  width: 26px;
+  height: 26px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.swap-close:hover { color: var(--text-primary); border-color: var(--text-dim); }
+.swap-intro { font-size: 12px; color: var(--text-secondary); line-height: 1.5; margin: 8px 0 10px; }
+.swap-tabs { margin-bottom: 10px; max-width: 260px; }
+
+.swap-prompt { font-size: 15px; line-height: 1.6; }
+.swap-select {
+  background: var(--bg-input);
+  border: 1px solid var(--accent);
+  color: var(--text-primary);
+  border-radius: 4px;
+  font: inherit;
+  padding: 1px 4px;
+  margin: 0 4px;
+}
+.swap-baseline { font-size: 12px; color: var(--text-secondary); margin: 4px 0 10px; }
+
+.swap-sources { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-bottom: 12px; }
+.swap-sources-label { font-size: 11px; color: var(--text-dim); margin-right: 2px; }
+.swap-chip {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  border-radius: 12px;
+  padding: 3px 10px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.swap-chip.active { border-color: #7ee787; color: #7ee787; background: rgba(126, 231, 135, 0.08); }
+.swap-chip:hover:not(.active) { border-color: var(--text-dim); }
+
+.swap-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.swap-col { background: var(--bg-input); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; min-width: 0; }
+.swap-col-title { font-size: 12px; font-weight: 600; }
+.swap-col-sub { font-size: 10px; color: var(--text-dim); margin-bottom: 4px; }
+.swap-verdict { font-size: 15px; font-weight: 600; margin: 2px 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.swap-verdict.hit { color: #7ee787; }
+.swap-verdict.keep { color: #f0b35a; }
+.swap-verdict.miss { color: var(--text-secondary); }
+.swap-bars { list-style: none; margin: 0; padding: 0; }
+.swap-bar-row { display: grid; grid-template-columns: 64px 1fr 30px; gap: 6px; align-items: center; font-size: 10px; height: 16px; }
+.swap-tok { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
+.swap-bar-track { height: 6px; background: rgba(255, 255, 255, 0.04); border-radius: 3px; overflow: hidden; }
+.swap-bar { display: block; height: 100%; border-radius: 3px; }
+.swap-p { text-align: right; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.swap-legend { font-size: 10px; color: var(--text-dim); margin: 6px 0 0; }
+.swap-overall { font-size: 11px; color: var(--text-secondary); margin: 6px 0 0; line-height: 1.45; }
+
+.swap-stats {
+  display: flex;
+  gap: 16px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--border);
+  margin-top: 12px;
+  padding-top: 10px;
+}
+.swap-stat { display: flex; flex-direction: column; gap: 2px; }
+.swap-stat-big { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.swap-stat-label { font-size: 10px; color: var(--text-dim); line-height: 1.35; }
+.swap-depth { display: flex; gap: 3px; align-items: flex-end; height: 40px; margin-left: auto; position: relative; padding-bottom: 12px; }
+.swap-depth-col { position: relative; width: 9px; height: 100%; }
+.swap-depth-self, .swap-depth-bar { position: absolute; bottom: 0; left: 0; right: 0; border-radius: 2px 2px 0 0; }
+.swap-depth-self { background: rgba(105, 210, 231, 0.18); }
+.swap-depth-bar { background: #ff6b6b; left: 2px; right: 2px; }
+.swap-depth-label { position: absolute; bottom: 0; left: 0; right: 0; text-align: center; font-size: 9px; color: var(--text-dim); }
+.swap-foot { margin: 8px 0 0; }
+
+@media (max-width: 640px) {
+  .swap-cols { grid-template-columns: 1fr; }
+  .swap-stage { top: 8px; width: calc(100% - 16px); padding: 12px; }
+  .swap-select { font-size: 16px; }
+}
+
 /* ============================================================
    Mobile — sidebar becomes a slide-in drawer, canvas fills screen
    ============================================================ */

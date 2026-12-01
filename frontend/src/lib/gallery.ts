@@ -28,6 +28,7 @@ export type GallerySubMode =
   | "probe"
   | "steer"
   | "align"
+  | "keyswap" // the Key view with the precomputed 1.5B fact-swap stage open
   | "corpus"
   | "song"
   | "training";
@@ -104,6 +105,8 @@ export async function applyExample(entry: GalleryEntry): Promise<void> {
 
   if (entry.mode === "explore") {
     ui.setAppMode("explore");
+    // Only the key-swap step shows the swap stage; every other step closes it.
+    explorer.setKeySwapOpen(entry.subMode === "keyswap");
 
     if (entry.subMode === "absolute") {
       const d = await fetchEntryData<AnalyzeResponse>(entry);
@@ -190,7 +193,9 @@ export async function applyExample(entry: GalleryEntry): Promise<void> {
         steerNLayers: d.n_layers,
         steerExplainedVariance: d.explained_variance,
       });
-    } else if (entry.subMode === "align") {
+    } else if (entry.subMode === "align" || entry.subMode === "keyswap") {
+      // keyswap reuses the small-model Key scene (its `file`) as the backdrop
+      // behind the stage, which loads its own data from key-swap.json.
       const d = await fetchEntryData<AlignResponse>(entry);
       if (typeof entry.params.text === "string")
         explorer.setInputText(entry.params.text);

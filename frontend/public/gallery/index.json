@@ -110,6 +110,20 @@
       "file": "platos-key.json"
     },
     {
+      "id": "key-swap",
+      "mode": "explore",
+      "subMode": "keyswap",
+      "title": "The key swap",
+      "hook": "Pythia-1.4B's idea of a country, rotated into Qwen2.5-1.5B.",
+      "detail": "The paper's real claim: rotate Pythia-1.4B's hidden state for Germany into Qwen2.5-1.5B, put it where Qwen2.5-1.5B was holding France, and it says Berlin. Over 1,224 swaps on held-out subjects: rotated key 53%, Qwen2.5-1.5B's own key 95%, random rotation 0%. Try any pair above. Run offline: these models are too big for the free backend.",
+      "params": {
+        "text": "I think, therefore I am. The mind is a substance that thinks; the body is a substance extended in space. Doubt is the beginning of wisdom, and what survives doubt is certain.",
+        "model_a": "gpt2",
+        "model_b": "pythia-70m"
+      },
+      "file": "platos-key.json"
+    },
+    {
       "id": "concept-map",
       "mode": "explore",
       "subMode": "probe",

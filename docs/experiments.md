@@ -1,12 +1,16 @@
 # Experiments
 
 Small, honest studies run with the Semantic Geometry Explorer's own backend.
-These are **demo-scale** (a 70M–124M parameter model, a handful of texts) — fun
+These are **demo-scale**: 70M–160M parameter models and a handful of texts in
+§1–3, and two ~1.5B models on about a hundred held-out facts in §4. They are
 probes of representation geometry, not publishable claims. Each reports its
 controls and confounds explicitly.
 
-Reproduce any of these with the scripts in [`backend/scripts/`](../backend/scripts)
-against a running backend (`uvicorn app.main:app --port 8000`).
+Reproduce §1–3 with the scripts in [`backend/scripts/`](../backend/scripts)
+against a running backend (`uvicorn app.main:app --port 8000`). §4 runs
+standalone: `python scripts/build_key_swap.py` from `backend/` downloads both
+models (about 6 GB) and takes 20–30 minutes per direction on an Apple-silicon
+laptop.
 
 ---
 
@@ -201,3 +205,161 @@ Pythia-70M, depths ⅙ and ½), it retrieved
    display, so on-screen distances only partly reflect the real ones. The
    retrieval matrix beside it is computed in full dimension and is the
    faithful view.
+
+---
+
+## 4. Does a rotated key carry facts between 1.5B models? (Plato's Key, functional)
+
+**Question.** §3 showed that one rotation aligns two small models' word
+geometry. The paper's stronger claim is *functional*: a rotated key from one
+model can stand in for another model's own representation of a subject, so the
+recipient recalls facts about the donor's subject. Testing that needs models
+that know facts, so this runs offline on two ~1.5B models from different
+families: **Pythia-1.4B** (EleutherAI, 24 layers, 2048-dim) and
+**Qwen2.5-1.5B** (Alibaba, 28 layers, 1536-dim). They differ in tokenizer,
+training data, architecture and width.
+
+**Method** ([`build_key_swap.py`](../backend/scripts/build_key_swap.py); facts
+and templates in [`key_swap_facts.py`](../backend/scripts/key_swap_facts.py)).
+
+- *Key.* The residual stream entering a layer (`hook_resid_pre`) at the
+  subject's last token: "France" in *"The capital of France is the city of"*.
+- *Facts.* Three relations (country → capital, country → official language,
+  city → country), 230 prompts, kept only where **both** models' greedy answer
+  is correct (203). Phrasing matters for a base model: *"The capital of France
+  is"* gets 0 of 10 capitals from Pythia (it continues "a city of contrasts"),
+  while *"…is the city of"* gets 10 of 10.
+- *Hold-out by subject.* Subjects are split in half. No prompt about a
+  held-out subject, in any template, enters the fit. Eleven well-known
+  countries are forced into the held-out half so the site's demo uses
+  recognisable examples. (Both models say Brazil's capital is Rio de Janeiro,
+  so that fact is dropped and Brazil appears only under languages.)
+- *Fit.* Orthogonal Procrustes plus one scale, as in §3, on the paired keys
+  of the fit subjects' fact prompts: 124 pairs, the same relations and
+  templates as the test but never the same subjects. As in the paper, the fit
+  uses facts alone. That is far fewer pairs than dimensions (1,536 and 2,048),
+  so the rotation is pinned down only on the subspace the fit keys span, and
+  any test-key component outside it is mapped arbitrarily. Point 3 under the
+  results describes an attempt to add more pairs and why it failed.
+- *Swap.* Run the recipient on its prompt about X, but replace the key at one
+  matched depth with one of three things:
+  - its **own** key for Y (the ceiling);
+  - the **donor's** key for Y, mapped through the rotation (the test);
+  - the donor's key under a **random** rotation with the same centring and
+    scale (the control).
+
+  A swap succeeds if the recipient's top next token begins *its own* answer
+  for Y, e.g. "Berlin" in the France prompt. Pairs whose answers share a first
+  token are skipped.
+
+**Result.** 1,224 swaps among 102 held-out facts (76 subjects), in both
+directions. Each cell is the share of swaps where the recipient's top token
+begins its own answer for the injected subject. The depth is the fraction of
+each model's stack, with donor and recipient layers matched by fraction. Raw
+numbers are in
+[`key_swap_results.json`](../backend/scripts/key_swap_results.json).
+
+| Depth | Pythia → Qwen layers | Own key | **Rotated** | Random | Qwen → Pythia layers | Own key | **Rotated** | Random |
+|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| 0.1 | L2→L3 | 99% | 26% | 2% | L3→L2 | 80% | 32% | 1% |
+| 0.2 | L5→L5 | 98% | 36% | 1% | L5→L5 | 83% | 44% | 1% |
+| 0.3 | L7→L8 | 98% | 43% | 1% | L8→L7 | 83% | 49% | 3% |
+| 0.4 | L9→L11 | 96% | 46% | 0% | L11→L9 | 81% | **52%** | 2% |
+| 0.5 | L12→L14 | 95% | 52% | 0% | L14→L12 | 77% | 46% | 3% |
+| 0.6 | L14→L16 | 95% | **53%** | 0% | L16→L14 | 72% | 45% | 2% |
+| 0.7 | L16→L19 | 92% | 53% | 0% | L19→L16 | 10% | 3% | 0% |
+
+By relation, at each direction's best depth (own key / rotated / random):
+
+| Relation (held-out facts) | Pythia → Qwen | Qwen → Pythia |
+|---|:-:|:-:|
+| country → capital (49) | 93% / **41%** / 0% | 78% / **35%** / 0% |
+| country → language (30) | 94% / **47%** / 0% | 80% / **51%** / 2% |
+| city → country (23) | 99% / **87%** / 1% | 91% / **87%** / 5% |
+
+Keeping only the top k principal components of the fit keys, at the best
+depth. The full fit spans at most 123 directions, since there are 124 pairs.
+
+| k | 8 | 16 | 32 | 64 | all |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Pythia → Qwen | 12% | 19% | 36% | 49% | 53% |
+| Qwen → Pythia | 8% | 21% | 35% | 43% | 52% |
+
+Against the paper, which tests 20 model pairs from 1.5B to 27B parameters on
+8,800 facts and 16 relations:
+
+| | This replication (2 directions) | Paper (median, range) |
+|---|:-:|:-:|
+| Rotated key | 53%, 52% | 41% (34–46%) |
+| Own key (self-swap) | 95%, 81% | 55% |
+| Rotated as a share of own key | 56%, 64% | 73% (60–93%) |
+| Best control | 0.2%, 1.8% | 0.6–2.2% |
+
+A donor key rotated into the other model flips its answer to the donor's
+subject about half the time, in both directions. A random rotation with the
+same centring and scale almost never does. Neither model was trained for this,
+and the rotation never saw these subjects.
+
+**What this does and doesn't show.**
+
+1. **It transfers, but keeps less of the ceiling than the paper's models.**
+   The raw rates are higher than the paper's, but the task is easier: three
+   relations about well-known subjects, and only facts that both models
+   already answer correctly. So the fair comparison is the share of the
+   self-swap ceiling. That is 56% and 64%, at or just below the bottom of the
+   paper's range. A likely cause is the tiny fit: 124 pairs for 1,536 and
+   2,048 dimensions. The PC table points the same way: the rate is still
+   rising when the fit runs out of directions.
+2. **More fit data made it worse, and retrieval didn't notice.** To get more
+   pairs, I first added four neutral sentences per fit subject ("Many people
+   have heard of France.") and 199 fit-only subjects (cities, people,
+   companies, landmarks). None was a test subject or an answer. That grew the
+   fit from 124 to 1,308 pairs. By §3's measure (does each rotated held-out
+   key land nearest its own subject, among that relation's held-out keys?)
+   the bigger fit is *better*: 100% against 95% at depth 0.5, and 94% against
+   51% at 0.2. The swap collapsed, though: 13–16% at depth 0.5 instead of
+   52% (Pythia → Qwen). That held with one mean per model and with a separate
+   mean for each sentence template. A plausible reading: in *"The capital of
+   France is…"* the key at "France" has already read "The capital of", and
+   the neutral sentences carry no such context. A rotation fit mostly on them
+   gets subject *identity* right, which is all retrieval needs, but gets the
+   parts the recipient reads during recall wrong. Either way, geometric
+   agreement in the §3 sense does not predict functional transfer, so it is
+   no substitute for running the swap. The script keeps both options
+   (`--fit all`, `--template-center`) so this can be reproduced.
+3. **Pythia hands the subject off early.** Pythia's own-key swap holds at
+   72–83% up to depth 0.6 and then drops to 10% at 0.7 (layer 16 of 24). At
+   that layer Pythia keeps the *original* answer 84% of the time, whatever
+   key is injected. By then it has already copied what it needs from the
+   subject token to the positions after it, so a swap there comes too late.
+   Qwen still accepts its own key 92% of the time at layer 19 of 28. This
+   matches the two-step picture of factual recall from interpretability
+   work: the subject's representation is enriched first, then attention
+   pulls the attribute to the final token. The best depth differs as a
+   result (0.6 into Qwen, 0.4 into Pythia).
+4. **Even the ceiling misses.** Only the subject's *last* token is replaced,
+   at one layer. Earlier subject tokens, and anything later positions have
+   already read, still carry the original subject. So the recipient's own
+   key for Y does not always win, and Pythia keeps X's answer 7–9% of the time
+   at depths 0.1–0.4.
+5. **Misses go blank, not back.** A rotated key that fails rarely leaves the
+   original answer in place: Qwen keeps X's answer in 2–5% of swaps. More
+   often its top token becomes a run of underscores, a fill-in-the-blank
+   token. The site labels it "blank". So the rotated key does knock out X,
+   but sometimes without landing on Y.
+6. **Relations differ.** City → country transfers 87% in both directions;
+   capitals 35–41%. Countries are a smaller, more frequent answer set, and a
+   capital is a second hop from the country. That may explain the gap, but
+   nothing here tests it.
+7. **The scoring is strict but narrow.** A swap counts only if the top-1
+   token is the first token of the recipient's own answer for Y, so the right
+   answer at rank 2 is a miss. Pairs whose answers share a first token are
+   skipped. The best depth was chosen on the same test pairs. The rate is
+   flat near the top (52–53% across depths 0.5–0.7 for Pythia → Qwen), so
+   that choice adds little. All of this comes from one subject split, 102
+   held-out facts and 23–49 per relation, run in fp32 on Apple's MPS backend.
+8. **The site's demo is kinder than average.** The demo countries are the
+   best-known in the set. Their swaps succeed more often than the held-out
+   subjects overall (Pythia → Qwen: capitals 24 of 42 against 41%; languages
+   42 of 56 against 47%). The stage shows the overall rates next to the demo
+   for that reason.

@@ -9,6 +9,8 @@ with NO backend running. The live backend is only needed for custom input.
 Usage:
     # with the API server already running on :8000
     python scripts/build_gallery.py
+    # only refresh the key-swap step (after build_key_swap.py --gallery)
+    python scripts/build_gallery.py --key-swap-only
 """
 
 import json
@@ -210,8 +212,64 @@ EXAMPLES = [
 ]
 
 
+def add_key_swap_step(manifest: dict) -> None:
+    """Plato's Key fact swap — data from build_key_swap.py (1.5B models, run
+    offline). The step reuses platos-key.json as the backdrop scene and opens
+    the swap stage, which loads key-swap.json itself. Idempotent."""
+    ex = manifest["examples"]
+    ex[:] = [e for e in ex if e["id"] != "key-swap"]
+    if not (OUT / "key-swap.json").exists() or not any(e["id"] == "platos-key" for e in ex):
+        return
+    ks = json.loads((OUT / "key-swap.json").read_text())
+    best = next(d for d in ks["depth"] if d["fraction"] == ks["best"]["fraction"])
+    top = max([best["transfer"]] + [d["swap"] for d in ks["dims"]])
+    # Quote a swap that really works in the replay data (France ← Germany if
+    # it does, else the first capital pair whose rotated key flips the answer).
+    def works(demo, x, y):
+        tok = demo["cells"][f"{x}|{y}"]["transfer"][0][0].strip().lower()
+        ans = demo["answers"][y].strip().lower()
+        return bool(tok) and ans.startswith(tok)
+    demo = next((d for d in ks["demos"] if d["relation"] == "capital"), ks["demos"][0])
+    pairs = [("France", "Germany")] + [tuple(k.split("|")) for k in demo["cells"]]
+    x, y = next(((x, y) for x, y in pairs if f"{x}|{y}" in demo["cells"] and works(demo, x, y)),
+                (None, None))
+    example = (
+        f"rotate {ks['donorLabel']}'s hidden state for {y} into {ks['recipientLabel']}, put it "
+        f"where {ks['recipientLabel']} was holding {x}, and it says "
+        f"{demo['answers'][y].split()[0].strip('.,')}."
+        if x else
+        f"rotate {ks['donorLabel']}'s hidden state for one subject into "
+        f"{ks['recipientLabel']} and see whether it recalls that subject's fact."
+    )
+    i = next(i for i, e in enumerate(ex) if e["id"] == "platos-key")
+    ex.insert(i + 1, {
+        "id": "key-swap",
+        "mode": "explore",
+        "subMode": "keyswap",
+        "title": "The key swap",
+        "hook": f"{ks['donorLabel']}'s idea of a country, rotated into {ks['recipientLabel']}.",
+        "detail": (
+            f"The paper's real claim: {example} Over {ks['nPairs']:,} swaps on held-out subjects: "
+            f"rotated key {round(top * 100)}%, {ks['recipientLabel']}'s own key "
+            f"{round(best['self'] * 100)}%, random rotation {round(best['random'] * 100)}%. "
+            f"Try any pair above. Run offline: these models are too big for the free backend."
+        ),
+        "params": ex[i]["params"],
+        "file": "platos-key.json",
+    })
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
+
+    # After re-running build_key_swap.py: refresh only that tour step in the
+    # existing manifest, without a backend or re-capturing every example.
+    if "--key-swap-only" in sys.argv:
+        manifest = json.loads((OUT / "index.json").read_text())
+        add_key_swap_step(manifest)
+        (OUT / "index.json").write_text(json.dumps(manifest, indent=2))
+        print("refreshed the key-swap tour step in index.json")
+        return
 
     # sanity: backend up?
     try:
@@ -269,6 +327,8 @@ def main() -> None:
             "file": "river.json",
             "viewState": {"showAttention": True, "hideBOS": False, "currentLayer": 3},
         })
+
+    add_key_swap_step(manifest)
 
     # Static tour entries whose data files are produced by other scripts
     # (no API call needed here — just referenced in the manifest).
